@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   Film,
   Globe,
+  ImagePlus,
   Link2,
   Pencil,
   Star,
@@ -30,22 +31,35 @@ const REEL_CATEGORIES: ProjectCategory[] = [
   'Advertisement',
 ];
 
+const ALL_CATEGORIES: ProjectCategory[] = [
+  'Reels',
+  'Restaurant',
+  'Product',
+  'Branding',
+  'Advertisement',
+  'Websites',
+];
+
 interface BoxDraft {
   name: string;
   description: string;
   clientName: string;
   category: ProjectCategory;
+  date: string;
   thumbnailUrl: string;
   videoUrl: string;
   linkUrl: string;
   featured: boolean;
 }
 
+const todayIso = () => new Date().toISOString().slice(0, 10);
+
 const emptyReelDraft = (): BoxDraft => ({
   name: '',
   description: '',
   clientName: '',
   category: 'Reels',
+  date: todayIso(),
   thumbnailUrl: '',
   videoUrl: '',
   linkUrl: '',
@@ -57,6 +71,7 @@ const emptyWebsiteDraft = (): BoxDraft => ({
   description: '',
   clientName: '',
   category: 'Websites',
+  date: todayIso(),
   thumbnailUrl: '',
   videoUrl: '',
   linkUrl: '',
@@ -75,11 +90,30 @@ export function ProjectsTab({
   const [siteDraft, setSiteDraft] = useState<BoxDraft>(emptyWebsiteDraft);
   const [siteSaving, setSiteSaving] = useState(false);
 
-  const [editing, setEditing] = useState<{ id: string; isWebsite: boolean; draft: BoxDraft } | null>(
-    null,
-  );
+  const [editing, setEditing] = useState<{
+    id: string;
+    focusThumbnail: boolean;
+    draft: BoxDraft;
+  } | null>(null);
   const [editSaving, setEditSaving] = useState(false);
+  const [modalConfirmDelete, setModalConfirmDelete] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const editThumbInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!editing) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setEditing(null);
+        setModalConfirmDelete(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    if (editing.focusThumbnail) {
+      window.setTimeout(() => editThumbInputRef.current?.focus(), 60);
+    }
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [editing]);
 
   const publishProject = async (
     kind: 'reel' | 'website',
@@ -149,16 +183,18 @@ export function ProjectsTab({
     );
   };
 
-  const openEdit = (p: ProjectItem) => {
+  const openEdit = (p: ProjectItem, focusThumbnail = false) => {
     const isWebsite = p.category === 'Websites';
+    setModalConfirmDelete(false);
     setEditing({
       id: p.id,
-      isWebsite,
+      focusThumbnail,
       draft: {
         name: p.name,
         description: p.description,
         clientName: p.clientName || '',
         category: p.category,
+        date: p.date || todayIso(),
         thumbnailUrl: p.thumbnailUrl || p.mediaUrls?.[0] || '',
         videoUrl: p.videoUrl || '',
         linkUrl: isWebsite ? p.websiteUrl || '' : p.reelUrl || '',
@@ -177,16 +213,18 @@ export function ProjectsTab({
     setEditSaving(true);
     try {
       const thumb = editing.draft.thumbnailUrl.trim();
+      const isWebsite = editing.draft.category === 'Websites';
       const payload = {
         name: editing.draft.name.trim(),
         description: editing.draft.description.trim(),
         clientName: editing.draft.clientName.trim(),
-        category: editing.isWebsite ? 'Websites' : editing.draft.category,
+        category: editing.draft.category,
+        date: editing.draft.date,
         thumbnailUrl: thumb,
         mediaUrls: thumb ? [thumb] : [],
-        videoUrl: editing.isWebsite ? '' : editing.draft.videoUrl.trim(),
-        reelUrl: editing.isWebsite ? '' : editing.draft.linkUrl.trim(),
-        websiteUrl: editing.isWebsite ? editing.draft.linkUrl.trim() : '',
+        videoUrl: isWebsite ? '' : editing.draft.videoUrl.trim(),
+        reelUrl: isWebsite ? '' : editing.draft.linkUrl.trim(),
+        websiteUrl: isWebsite ? editing.draft.linkUrl.trim() : '',
         featured: editing.draft.featured,
       };
       const res = await fetch(`/api/admin/projects/${encodeURIComponent(editing.id)}`, {
@@ -204,7 +242,8 @@ export function ProjectsTab({
       }
       onSiteUpdated(json.site);
       setEditing(null);
-      onNotify('Project updated live.');
+      setModalConfirmDelete(false);
+      onNotify('Project updated and replaced live.');
     } catch {
       onNotify('Network error while saving changes.', true);
     } finally {
@@ -224,8 +263,10 @@ export function ProjectsTab({
         return;
       }
       setConfirmDeleteId(null);
+      setModalConfirmDelete(false);
+      setEditing((curr) => (curr?.id === id ? null : curr));
       onSiteUpdated(json.site);
-      onNotify('Project removed from live website.');
+      onNotify('Project permanently deleted from the website.');
     } catch {
       onNotify('Network error while deleting project.', true);
     }
@@ -587,117 +628,388 @@ export function ProjectsTab({
         </form>
       </div>
 
-      {/* Inline Edit Panel */}
-      {editing && (
-        <form
-          onSubmit={handleEditSubmit}
-          className="space-y-4 rounded-2xl border border-indigo-500/45 bg-[#0e0e18] p-6"
-        >
-          <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
-            <h3 className="font-display text-lg font-semibold text-white">
-              Edit {editing.isWebsite ? 'Website Project' : 'Reel Project'}
-            </h3>
-            <button
-              type="button"
-              onClick={() => setEditing(null)}
-              className="cursor-pointer rounded-lg p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white"
-              aria-label="Close editor"
+      {/* Edit / Replace Project Modal */}
+      {editing && (() => {
+        const isWebsite = editing.draft.category === 'Websites';
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="edit-project-title"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) {
+                setEditing(null);
+                setModalConfirmDelete(false);
+              }
+            }}
+          >
+            <form
+              onSubmit={handleEditSubmit}
+              className="max-h-[90vh] w-full max-w-2xl space-y-5 overflow-y-auto rounded-2xl border border-white/15 bg-[#0e132b] p-6 shadow-2xl"
             >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
+              <div className="flex items-start justify-between gap-4 border-b border-white/[0.08] pb-4">
+                <div>
+                  <h3
+                    id="edit-project-title"
+                    className="font-display text-xl font-semibold text-white"
+                  >
+                    Edit & Replace Project
+                  </h3>
+                  <p className="mt-0.5 text-xs text-zinc-400">
+                    Add or replace the thumbnail, swap the video or link, update details, or delete permanently.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditing(null);
+                    setModalConfirmDelete(false);
+                  }}
+                  className="cursor-pointer rounded-lg p-1.5 text-zinc-400 transition-colors hover:bg-white/10 hover:text-white"
+                  aria-label="Close editor"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
 
-          <div className="grid gap-4 sm:grid-cols-2">
-            <input
-              required
-              value={editing.draft.name}
-              onChange={(e) =>
-                setEditing({ ...editing, draft: { ...editing.draft, name: e.target.value } })
-              }
-              placeholder="Project name"
-              className="h-10 rounded-lg border border-white/10 bg-[#07070c] px-3 text-sm text-white"
-            />
-            <input
-              type="url"
-              value={editing.draft.linkUrl}
-              onChange={(e) =>
-                setEditing({ ...editing, draft: { ...editing.draft, linkUrl: e.target.value } })
-              }
-              placeholder={editing.isWebsite ? 'https://client-website.com' : 'https://instagram.com/reel/...'}
-              className="h-10 rounded-lg border border-white/10 bg-[#07070c] px-3 text-sm text-white"
-            />
-          </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-300">
+                    Project Name *
+                  </label>
+                  <input
+                    required
+                    value={editing.draft.name}
+                    onChange={(e) =>
+                      setEditing({ ...editing, draft: { ...editing.draft, name: e.target.value } })
+                    }
+                    placeholder="Project name"
+                    className="h-10 w-full rounded-lg border border-white/15 bg-[#070b1a] px-3 text-sm text-white focus:border-cyan-400 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-300">
+                    Project Type / Category
+                  </label>
+                  <select
+                    value={editing.draft.category}
+                    onChange={(e) =>
+                      setEditing({
+                        ...editing,
+                        draft: { ...editing.draft, category: e.target.value as ProjectCategory },
+                      })
+                    }
+                    className="h-10 w-full cursor-pointer rounded-lg border border-white/15 bg-[#070b1a] px-3 text-sm text-white focus:border-cyan-400 focus:outline-none"
+                  >
+                    {ALL_CATEGORIES.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
 
-          <textarea
-            required
-            rows={2}
-            value={editing.draft.description}
-            onChange={(e) =>
-              setEditing({ ...editing, draft: { ...editing.draft, description: e.target.value } })
-            }
-            placeholder="Short description"
-            className="w-full rounded-lg border border-white/10 bg-[#07070c] px-3 py-2 text-sm text-white"
-          />
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-300">
+                    Client Name
+                  </label>
+                  <input
+                    type="text"
+                    value={editing.draft.clientName}
+                    onChange={(e) =>
+                      setEditing({
+                        ...editing,
+                        draft: { ...editing.draft, clientName: e.target.value },
+                      })
+                    }
+                    placeholder="e.g. Ember Table Bistro"
+                    className="h-10 w-full rounded-lg border border-white/15 bg-[#070b1a] px-3 text-sm text-white placeholder-zinc-500 focus:border-cyan-400 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-300">
+                    Project Date
+                  </label>
+                  <input
+                    type="date"
+                    value={editing.draft.date}
+                    onChange={(e) =>
+                      setEditing({ ...editing, draft: { ...editing.draft, date: e.target.value } })
+                    }
+                    className="h-10 w-full rounded-lg border border-white/15 bg-[#070b1a] px-3 text-sm text-white focus:border-cyan-400 focus:outline-none"
+                  />
+                </div>
+              </div>
 
-          <div className="flex flex-wrap items-center gap-4 rounded-xl border border-white/[0.08] bg-[#08080f] p-4">
-            {editing.draft.thumbnailUrl && (
-              <MediaFrame
-                src={editing.draft.thumbnailUrl}
-                alt="Editing thumbnail"
-                className="h-14 w-20 rounded-lg border border-white/10"
-              />
-            )}
-            <MediaUploader
-              token={token}
-              accept="image"
-              label="Replace Thumbnail"
-              onUploaded={(urls) =>
-                setEditing({
-                  ...editing,
-                  draft: { ...editing.draft, thumbnailUrl: urls[0] || editing.draft.thumbnailUrl },
-                })
-              }
-            />
-            <input
-              type="url"
-              value={editing.draft.thumbnailUrl}
-              onChange={(e) =>
-                setEditing({
-                  ...editing,
-                  draft: { ...editing.draft, thumbnailUrl: e.target.value },
-                })
-              }
-              placeholder="Or paste thumbnail URL"
-              className="h-9 flex-1 rounded-lg border border-white/10 bg-[#06060b] px-3 text-xs text-white"
-            />
-          </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-zinc-300">
+                  Short Description *
+                </label>
+                <textarea
+                  required
+                  rows={3}
+                  value={editing.draft.description}
+                  onChange={(e) =>
+                    setEditing({
+                      ...editing,
+                      draft: { ...editing.draft, description: e.target.value },
+                    })
+                  }
+                  placeholder="Short description"
+                  className="w-full rounded-lg border border-white/15 bg-[#070b1a] px-3 py-2 text-sm text-white focus:border-cyan-400 focus:outline-none"
+                />
+              </div>
 
-          <div className="flex items-center gap-3">
-            <button
-              type="submit"
-              disabled={editSaving}
-              className="min-h-[40px] cursor-pointer rounded-full bg-indigo-600 px-5 py-2 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-60"
-            >
-              {editSaving ? 'Saving...' : 'Save Changes'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setEditing(null)}
-              className="min-h-[40px] cursor-pointer rounded-full border border-white/15 px-4 py-2 text-xs font-medium text-zinc-300 hover:bg-white/10"
-            >
-              Cancel
-            </button>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-zinc-300">
+                  {isWebsite ? 'Live Website Link' : 'Reel / Instagram Link'}
+                </label>
+                <div className="relative">
+                  <Link2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+                  <input
+                    type="url"
+                    value={editing.draft.linkUrl}
+                    onChange={(e) =>
+                      setEditing({ ...editing, draft: { ...editing.draft, linkUrl: e.target.value } })
+                    }
+                    placeholder={isWebsite ? 'https://client-website.com' : 'https://instagram.com/reel/...'}
+                    className="h-10 w-full rounded-lg border border-white/15 bg-[#070b1a] pl-9 pr-3 text-sm text-white placeholder-zinc-500 focus:border-cyan-400 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* Thumbnail Upload / Replace / Remove */}
+              <div
+                className={`space-y-3 rounded-xl border p-4 ${
+                  editing.focusThumbnail && !editing.draft.thumbnailUrl
+                    ? 'border-amber-400/60 bg-amber-950/20'
+                    : 'border-white/10 bg-[#090d22]'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-semibold text-white">Thumbnail / Cover Image</p>
+                    <p className="text-[11px] text-zinc-400">
+                      {editing.draft.thumbnailUrl
+                        ? 'Upload a new image to replace the current thumbnail.'
+                        : 'No thumbnail added yet — upload one or paste an image URL below.'}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <MediaUploader
+                      token={token}
+                      accept="image"
+                      label={editing.draft.thumbnailUrl ? 'Replace Thumbnail' : 'Upload Thumbnail'}
+                      onUploaded={(urls) =>
+                        setEditing((curr) =>
+                          curr
+                            ? {
+                                ...curr,
+                                draft: {
+                                  ...curr.draft,
+                                  thumbnailUrl: urls[0] || curr.draft.thumbnailUrl,
+                                },
+                              }
+                            : curr,
+                        )
+                      }
+                    />
+                    {editing.draft.thumbnailUrl && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditing({ ...editing, draft: { ...editing.draft, thumbnailUrl: '' } })
+                        }
+                        className="inline-flex min-h-[38px] cursor-pointer items-center rounded-lg border border-rose-500/35 px-3 py-2 text-xs font-medium text-rose-300 transition-colors hover:bg-rose-500/15"
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  {editing.draft.thumbnailUrl ? (
+                    <MediaFrame
+                      src={editing.draft.thumbnailUrl}
+                      alt="Editing thumbnail preview"
+                      className="h-16 w-24 shrink-0 rounded-lg border border-white/15"
+                    />
+                  ) : (
+                    <div className="flex h-16 w-24 shrink-0 flex-col items-center justify-center rounded-lg border border-dashed border-amber-400/40 bg-amber-950/20 text-[10px] text-amber-200">
+                      <ImagePlus className="mb-1 h-4 w-4" aria-hidden="true" />
+                      <span>Missing</span>
+                    </div>
+                  )}
+                  <input
+                    ref={editThumbInputRef}
+                    type="url"
+                    value={editing.draft.thumbnailUrl}
+                    onChange={(e) =>
+                      setEditing({
+                        ...editing,
+                        draft: { ...editing.draft, thumbnailUrl: e.target.value },
+                      })
+                    }
+                    placeholder="Or paste thumbnail image URL"
+                    className="h-10 min-w-[200px] flex-1 rounded-lg border border-white/15 bg-[#070b1a] px-3 text-xs text-white placeholder-zinc-500 focus:border-cyan-400 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* Optional Video File for Reels / non-Website projects */}
+              {!isWebsite && (
+                <div className="space-y-3 rounded-xl border border-white/10 bg-[#090d22] p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <p className="text-xs font-semibold text-white">Reel Video File (Optional)</p>
+                      <p className="text-[11px] text-zinc-400">
+                        {editing.draft.videoUrl
+                          ? 'Upload another video to replace it, or remove the current file.'
+                          : 'Attach an MP4, WebM, or MOV file to play directly on the portfolio.'}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <MediaUploader
+                        token={token}
+                        accept="video"
+                        label={editing.draft.videoUrl ? 'Replace Video' : 'Upload Video'}
+                        onUploaded={(urls) =>
+                          setEditing((curr) =>
+                            curr
+                              ? {
+                                  ...curr,
+                                  draft: { ...curr.draft, videoUrl: urls[0] || curr.draft.videoUrl },
+                                }
+                              : curr,
+                          )
+                        }
+                      />
+                      {editing.draft.videoUrl && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditing({ ...editing, draft: { ...editing.draft, videoUrl: '' } })
+                          }
+                          className="inline-flex min-h-[38px] cursor-pointer items-center rounded-lg border border-rose-500/35 px-3 py-2 text-xs font-medium text-rose-300 transition-colors hover:bg-rose-500/15"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <input
+                      type="url"
+                      value={editing.draft.videoUrl}
+                      onChange={(e) =>
+                        setEditing({
+                          ...editing,
+                          draft: { ...editing.draft, videoUrl: e.target.value },
+                        })
+                      }
+                      placeholder="Or paste direct video URL"
+                      className="h-9 min-w-[200px] flex-1 rounded-lg border border-white/15 bg-[#070b1a] px-3 text-xs text-white placeholder-zinc-500 focus:border-purple-400 focus:outline-none"
+                    />
+                    {editing.draft.videoUrl && (
+                      <a
+                        href={safeHref(editing.draft.videoUrl)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-xs font-medium text-cyan-300 underline hover:text-white"
+                      >
+                        <Video className="h-3.5 w-3.5" aria-hidden="true" />
+                        Preview
+                      </a>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-zinc-200">
+                <input
+                  type="checkbox"
+                  checked={editing.draft.featured}
+                  onChange={(e) =>
+                    setEditing({
+                      ...editing,
+                      draft: { ...editing.draft, featured: e.target.checked },
+                    })
+                  }
+                  className="h-4 w-4 accent-cyan-400"
+                />
+                <span>Pin as Featured on the portfolio</span>
+              </label>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.08] pt-4">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="submit"
+                    disabled={editSaving}
+                    className="btn-brand-gradient min-h-[42px] cursor-pointer rounded-xl px-5 py-2 text-sm font-semibold text-white disabled:opacity-60"
+                  >
+                    {editSaving ? 'Saving...' : 'Save Changes'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditing(null);
+                      setModalConfirmDelete(false);
+                    }}
+                    className="min-h-[42px] cursor-pointer rounded-xl border border-white/15 px-4 py-2 text-sm font-medium text-zinc-300 transition-colors hover:bg-white/10 hover:text-white"
+                  >
+                    Cancel
+                  </button>
+                </div>
+
+                {modalConfirmDelete ? (
+                  <div className="inline-flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleDelete(editing.id)}
+                      className="min-h-[40px] cursor-pointer rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-500"
+                    >
+                      Confirm Delete
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setModalConfirmDelete(false)}
+                      className="min-h-[40px] cursor-pointer rounded-xl border border-white/15 px-3 py-2 text-xs text-zinc-300 hover:bg-white/10"
+                    >
+                      Keep
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setModalConfirmDelete(true)}
+                    className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-xl border border-rose-500/35 px-3.5 py-2 text-xs font-medium text-rose-300 transition-colors hover:bg-rose-500/15"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    Delete Permanently
+                  </button>
+                )}
+              </div>
+            </form>
           </div>
-        </form>
-      )}
+        );
+      })()}
 
       {/* Existing Projects List */}
       <div className="space-y-3">
-        <h3 className="font-display text-lg font-semibold text-white">
-          Published Projects ({projects.length})
-        </h3>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-display text-lg font-semibold text-white">
+            Published Projects ({projects.length})
+          </h3>
+          <p className="text-xs text-zinc-400">
+            Click <span className="font-medium text-cyan-300">Edit</span> on any project to add or replace its thumbnail, swap details, or delete it permanently.
+          </p>
+        </div>
         <div className="overflow-x-auto rounded-2xl border border-white/[0.08] bg-[#0c0c12]">
-          <table className="w-full min-w-[600px] text-left text-sm">
+          <table className="w-full min-w-[660px] text-left text-sm">
             <thead>
               <tr className="border-b border-white/[0.08] text-xs font-medium text-zinc-400">
                 <th className="px-5 py-3.5">Project</th>
@@ -708,97 +1020,118 @@ export function ProjectsTab({
               </tr>
             </thead>
             <tbody className="divide-y divide-white/[0.06]">
-              {projects.map((p) => {
-                const activeLink = safeHref(p.category === 'Websites' ? p.websiteUrl : p.reelUrl);
-                return (
-                  <tr key={p.id} className="transition-colors hover:bg-white/[0.02]">
-                    <td className="px-5 py-3.5">
-                      <div className="flex items-center gap-3.5">
-                        <MediaFrame
-                          src={p.thumbnailUrl || p.mediaUrls?.[0]}
-                          alt={p.name}
-                          className="h-12 w-16 shrink-0 rounded-lg border border-white/10"
-                        />
-                        <div className="min-w-0">
-                          <p className="truncate font-medium text-white">{p.name}</p>
-                          <p className="truncate text-xs text-zinc-400">
-                            {p.clientName || 'Instant Cuts'}
-                          </p>
+              {projects.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="px-5 py-10 text-center text-sm text-zinc-400">
+                    No projects uploaded yet. Use the Reels or Website upload boxes above to publish your first project.
+                  </td>
+                </tr>
+              ) : (
+                projects.map((p) => {
+                  const thumb = p.thumbnailUrl || p.mediaUrls?.[0] || '';
+                  const activeLink = safeHref(p.category === 'Websites' ? p.websiteUrl : p.reelUrl);
+                  return (
+                    <tr key={p.id} className="transition-colors hover:bg-white/[0.02]">
+                      <td className="px-5 py-3.5">
+                        <div className="flex items-center gap-3.5">
+                          <MediaFrame
+                            src={thumb}
+                            alt={p.name}
+                            className="h-12 w-16 shrink-0 rounded-lg border border-white/10"
+                          />
+                          <div className="min-w-0">
+                            <p className="truncate font-medium text-white">{p.name}</p>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-2">
+                              <span className="truncate text-xs text-zinc-400">
+                                {p.clientName || 'Instant Cuts'}
+                              </span>
+                              {!thumb && (
+                                <button
+                                  type="button"
+                                  onClick={() => openEdit(p, true)}
+                                  className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-amber-300 underline hover:text-amber-200"
+                                >
+                                  <ImagePlus className="h-3 w-3" aria-hidden="true" />
+                                  Add thumbnail
+                                </button>
+                              )}
+                            </div>
+                          </div>
                         </div>
-                      </div>
-                    </td>
-                    <td className="px-4 py-3.5 text-xs text-zinc-300">{p.category}</td>
-                    <td className="px-4 py-3.5 text-xs">
-                      {activeLink ? (
-                        <a
-                          href={activeLink}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-indigo-300 underline hover:text-white"
-                        >
-                          Open Link
-                        </a>
-                      ) : (
-                        <span className="text-zinc-600">—</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3.5">
-                      <button
-                        type="button"
-                        onClick={() => void toggleFeatured(p)}
-                        className={`inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium transition-colors ${
-                          p.featured ? 'text-indigo-300' : 'text-zinc-500 hover:text-zinc-300'
-                        }`}
-                      >
-                        <Star
-                          className={`h-3.5 w-3.5 ${p.featured ? 'fill-indigo-400' : ''}`}
-                          aria-hidden="true"
-                        />
-                        <span>{p.featured ? 'Featured' : 'Standard'}</span>
-                      </button>
-                    </td>
-                    <td className="px-5 py-3.5 text-right">
-                      <div className="inline-flex items-center gap-2">
+                      </td>
+                      <td className="px-4 py-3.5 text-xs text-zinc-300">{p.category}</td>
+                      <td className="px-4 py-3.5 text-xs">
+                        {activeLink ? (
+                          <a
+                            href={activeLink}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-cyan-300 underline hover:text-white"
+                          >
+                            Open Link
+                          </a>
+                        ) : (
+                          <span className="text-zinc-600">—</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3.5">
                         <button
                           type="button"
-                          onClick={() => openEdit(p)}
-                          aria-label={`Edit ${p.name}`}
-                          className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-white/10 text-zinc-300 hover:bg-white/10 hover:text-white"
+                          onClick={() => void toggleFeatured(p)}
+                          className={`inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium transition-colors ${
+                            p.featured ? 'text-cyan-300' : 'text-zinc-500 hover:text-zinc-300'
+                          }`}
                         >
-                          <Pencil className="h-3.5 w-3.5" />
+                          <Star
+                            className={`h-3.5 w-3.5 ${p.featured ? 'fill-cyan-400' : ''}`}
+                            aria-hidden="true"
+                          />
+                          <span>{p.featured ? 'Featured' : 'Standard'}</span>
                         </button>
-                        {confirmDeleteId === p.id ? (
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => void handleDelete(p.id)}
-                              className="cursor-pointer rounded-lg bg-red-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-red-500"
-                            >
-                              Confirm
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteId(null)}
-                              className="cursor-pointer rounded-lg border border-white/10 px-2 py-1.5 text-xs text-zinc-300 hover:bg-white/10"
-                            >
-                              Cancel
-                            </button>
-                          </div>
-                        ) : (
+                      </td>
+                      <td className="px-5 py-3.5 text-right">
+                        <div className="inline-flex items-center gap-2">
                           <button
                             type="button"
-                            onClick={() => setConfirmDeleteId(p.id)}
-                            aria-label={`Delete ${p.name}`}
-                            className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-white/10 text-zinc-400 hover:border-red-500/40 hover:bg-red-600/15 hover:text-red-400"
+                            onClick={() => openEdit(p)}
+                            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-cyan-400/35 bg-cyan-500/10 px-3 text-xs font-medium text-cyan-200 transition-colors hover:bg-cyan-500/20 hover:text-white"
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
+                            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Edit</span>
                           </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
+                          {confirmDeleteId === p.id ? (
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => void handleDelete(p.id)}
+                                className="cursor-pointer rounded-lg bg-rose-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-rose-500"
+                              >
+                                Delete Permanently
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(null)}
+                                className="cursor-pointer rounded-lg border border-white/15 px-2.5 py-1.5 text-xs text-zinc-300 hover:bg-white/10"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(p.id)}
+                              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-white/10 px-2.5 text-xs font-medium text-zinc-300 transition-colors hover:border-rose-500/40 hover:bg-rose-600/15 hover:text-rose-300"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Delete</span>
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>

@@ -11,6 +11,7 @@ import type {
   ServiceItem,
   TestimonialItem,
 } from '../src/types.ts';
+import type { StoredCmsData } from './defaultData.ts';
 import {
   UPLOADS_DIR,
   computeAnalytics,
@@ -243,6 +244,48 @@ function isValidEmail(email: string): boolean {
 
 function isValidDateString(dateStr: string): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(dateStr);
+}
+
+function collectReferencedUploadUrls(data: StoredCmsData): Set<string> {
+  const refs = new Set<string>();
+  const add = (url?: string) => {
+    if (url && url.startsWith('/api/uploads/')) {
+      refs.add(url);
+    }
+  };
+  add(data.hero.heroImage);
+  for (const t of data.testimonials) {
+    add(t.avatarUrl);
+  }
+  for (const p of data.projects) {
+    add(p.thumbnailUrl);
+    add(p.videoUrl);
+    for (const m of p.mediaUrls) {
+      add(m);
+    }
+  }
+  return refs;
+}
+
+function deleteUnreferencedUploads(candidateUrls: Array<string | undefined>, data: StoredCmsData): void {
+  const activeRefs = collectReferencedUploadUrls(data);
+  const checked = new Set<string>();
+  for (const url of candidateUrls) {
+    if (!url || !url.startsWith('/api/uploads/') || checked.has(url) || activeRefs.has(url)) {
+      continue;
+    }
+    checked.add(url);
+    const filename = url.slice('/api/uploads/'.length);
+    const safePath = resolveSafeUploadPath(filename);
+    if (!safePath) continue;
+    try {
+      if (fs.existsSync(safePath)) {
+        fs.unlinkSync(safePath);
+      }
+    } catch {
+      // Ignore cleanup errors for missing or already-removed files
+    }
+  }
 }
 
 export function createApiApp(): express.Express {
@@ -721,20 +764,24 @@ export function createApiApp(): express.Express {
       reelUrl: reelUrl || undefined,
       featured,
     };
+    const previousUploads = [existing.thumbnailUrl, existing.videoUrl, ...existing.mediaUrls];
     data.projects[idx] = updated;
     saveCmsData(data);
+    deleteUnreferencedUploads(previousUploads, data);
     res.json({ project: updated, site: toPublicSiteData(data) });
   });
 
   app.delete('/api/admin/projects/:id', requireAdmin, (req: Request, res: Response) => {
     const data = loadCmsData();
-    const before = data.projects.length;
-    data.projects = data.projects.filter((p) => p.id !== req.params.id);
-    if (data.projects.length === before) {
+    const target = data.projects.find((p) => p.id === req.params.id);
+    if (!target) {
       res.status(404).json({ error: 'Project not found.' });
       return;
     }
+    const previousUploads = [target.thumbnailUrl, target.videoUrl, ...target.mediaUrls];
+    data.projects = data.projects.filter((p) => p.id !== req.params.id);
     saveCmsData(data);
+    deleteUnreferencedUploads(previousUploads, data);
     res.json({ ok: true, site: toPublicSiteData(data) });
   });
 
