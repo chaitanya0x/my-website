@@ -10,6 +10,7 @@ export const DATA_DIR = process.env.VERCEL
   : SEED_DATA_DIR;
 export const UPLOADS_DIR = path.resolve(DATA_DIR, 'uploads');
 const SEED_CMS_FILE = path.resolve(SEED_DATA_DIR, 'cms.json');
+const SEED_AUTH_FILE = path.resolve(SEED_DATA_DIR, 'auth.json');
 const CMS_FILE = path.resolve(DATA_DIR, 'cms.json');
 const AUTH_FILE = path.resolve(DATA_DIR, 'auth.json');
 
@@ -88,6 +89,15 @@ export function saveCmsData(data: StoredCmsData): void {
 
 export function loadStoredAuth(): StoredAuth | null {
   ensureDirectories();
+  if (!fs.existsSync(AUTH_FILE)) {
+    if (DATA_DIR !== SEED_DATA_DIR && fs.existsSync(SEED_AUTH_FILE)) {
+      try {
+        fs.copyFileSync(SEED_AUTH_FILE, AUTH_FILE);
+      } catch {
+        // Ignore copy failure and fall back to server verifier
+      }
+    }
+  }
   if (!fs.existsSync(AUTH_FILE)) {
     return null;
   }

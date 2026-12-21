@@ -28,6 +28,7 @@ import {
   verifyScryptPassword,
   verifySecurityAnswer,
 } from './store.ts';
+import { DEFAULT_AUTH_VERIFIER } from './authDefaults.ts';
 import {
   getPublicPushConfig,
   removePushSubscription,
@@ -112,6 +113,16 @@ function getSecurityQuestionState(): { hasSecurityQuestion: boolean; securityQue
       securityQuestion: stored.securityQuestion,
     };
   }
+  if (
+    DEFAULT_AUTH_VERIFIER.securityQuestion &&
+    DEFAULT_AUTH_VERIFIER.securityAnswerHash &&
+    DEFAULT_AUTH_VERIFIER.securityAnswerSalt
+  ) {
+    return {
+      hasSecurityQuestion: true,
+      securityQuestion: DEFAULT_AUTH_VERIFIER.securityQuestion,
+    };
+  }
   return { hasSecurityQuestion: false };
 }
 
@@ -130,6 +141,9 @@ function getAuthState(): {
     return { configured: true, source: 'env', ...sec };
   }
   if (stored?.salt && stored.hash) {
+    return { configured: true, source: 'claimed', ...sec };
+  }
+  if (DEFAULT_AUTH_VERIFIER.salt && DEFAULT_AUTH_VERIFIER.hash) {
     return { configured: true, source: 'claimed', ...sec };
   }
   return { configured: false, source: 'none', ...sec };
@@ -407,6 +421,7 @@ export function createApiApp(): express.Express {
   // --- Admin Auth ---
 
   app.get('/api/admin/status', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
     res.json(getAuthState());
   });
 
@@ -456,6 +471,8 @@ export function createApiApp(): express.Express {
       ok = verifyEnvPassword(password, envPass);
     } else if (stored?.salt && stored.hash) {
       ok = verifyScryptPassword(password, stored);
+    } else {
+      ok = verifyScryptPassword(password, DEFAULT_AUTH_VERIFIER);
     }
 
     if (!ok) {
@@ -489,8 +506,10 @@ export function createApiApp(): express.Express {
       answerOk = verifyEnvPassword(answer.toLowerCase(), envAnswer);
     } else {
       const stored = loadStoredAuth();
-      if (stored) {
+      if (stored?.securityAnswerSalt && stored.securityAnswerHash) {
         answerOk = verifySecurityAnswer(answer, stored);
+      } else {
+        answerOk = verifySecurityAnswer(answer, DEFAULT_AUTH_VERIFIER);
       }
     }
 

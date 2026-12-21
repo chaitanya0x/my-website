@@ -104,9 +104,13 @@ export function AdminPortal({
   initialTab,
   onGoHome,
 }: AdminPortalProps) {
-  const [authStatus, setAuthStatus] = useState<AdminStatus | null>(null);
+  const [authStatus, setAuthStatus] = useState<AdminStatus>({
+    configured: true,
+    source: 'claimed',
+    hasSecurityQuestion: true,
+    securityQuestion: 'What is your name?',
+  });
   const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
   const [authError, setAuthError] = useState('');
   const [authSuccess, setAuthSuccess] = useState('');
   const [authSubmitting, setAuthSubmitting] = useState(false);
@@ -219,12 +223,17 @@ export function AdminPortal({
   useEffect(() => {
     void (async () => {
       try {
-        const res = await fetch('/api/admin/status');
+        const res = await fetch('/api/admin/status', { cache: 'no-store' });
         if (res.ok) {
           setAuthStatus((await res.json()) as AdminStatus);
         }
       } catch {
-        setAuthStatus({ configured: true, source: 'env' });
+        setAuthStatus({
+          configured: true,
+          source: 'claimed',
+          hasSecurityQuestion: true,
+          securityQuestion: 'What is your name?',
+        });
       }
     })();
   }, []);
@@ -348,13 +357,10 @@ export function AdminPortal({
     setAuthSuccess('');
     setAuthSubmitting(true);
     try {
-      const isSetup = authStatus && !authStatus.configured;
-      const endpoint = isSetup ? '/api/admin/setup' : '/api/admin/login';
-      const body = isSetup ? { password, confirmPassword } : { password };
-      const res = await fetch(endpoint, {
+      const res = await fetch('/api/admin/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
+        body: JSON.stringify({ password }),
       });
       const json = (await res.json()) as { token?: string; error?: string; source?: 'env' | 'claimed' };
       if (!res.ok || !json.token) {
@@ -362,10 +368,9 @@ export function AdminPortal({
         return;
       }
       setPassword('');
-      setConfirmPassword('');
       if (json.source) {
         setAuthStatus((prev) => ({
-          ...(prev ?? {}),
+          ...prev,
           configured: true,
           source: json.source!,
         }));
@@ -443,8 +448,7 @@ export function AdminPortal({
 
   // --- Auth Gate Screen ---
   if (!token) {
-    const isSetup = authStatus !== null && !authStatus.configured;
-    const canRecover = Boolean(authStatus?.hasSecurityQuestion && !isSetup);
+    const canRecover = Boolean(authStatus.hasSecurityQuestion);
     return (
       <div className="relative flex min-h-screen flex-col items-center justify-center bg-[#090d22] px-6 py-16">
         <div aria-hidden="true" className="royal-glow pointer-events-none fixed inset-x-0 top-0 h-[420px]" />
@@ -471,18 +475,12 @@ export function AdminPortal({
             <span>{forgotMode ? 'Password Recovery' : 'Portal Login Required'}</span>
           </div>
           <h1 className="font-display mt-2 text-2xl font-semibold tracking-tight text-white">
-            {forgotMode
-              ? 'Reset Admin Password'
-              : isSetup
-                ? 'Set Admin Password'
-                : 'Instant Cuts Admin Login'}
+            {forgotMode ? 'Reset Admin Password' : 'Instant Cuts Admin Login'}
           </h1>
           <p className="mt-1.5 text-sm text-zinc-400">
             {forgotMode
               ? 'Answer your security question to choose a new admin password.'
-              : isSetup
-                ? 'First-time setup: choose your admin password to lock and access the CMS dashboard.'
-                : 'Sign in with your password every time you open the website or browser shortcut.'}
+              : 'Sign in with your password every time you open the website or browser shortcut.'}
           </p>
 
           {forgotMode ? (
@@ -588,7 +586,7 @@ export function AdminPortal({
               <div>
                 <div className="mb-1.5 flex items-center justify-between gap-2">
                   <label htmlFor="admin-password" className="text-xs font-medium text-zinc-300">
-                    {isSetup ? 'New Admin Password' : 'Password'}
+                    Password
                   </label>
                   {canRecover && (
                     <button
@@ -608,34 +606,13 @@ export function AdminPortal({
                   id="admin-password"
                   type="password"
                   required
-                  autoComplete={isSetup ? 'new-password' : 'current-password'}
+                  autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Enter password"
                   className="h-11 w-full rounded-lg border border-white/15 bg-[#070b1a] px-3.5 text-sm text-white placeholder-zinc-500 focus:border-cyan-400 focus:outline-none"
                 />
               </div>
-
-              {isSetup && (
-                <div>
-                  <label
-                    htmlFor="admin-password-confirm"
-                    className="mb-1.5 block text-xs font-medium text-zinc-300"
-                  >
-                    Confirm Password
-                  </label>
-                  <input
-                    id="admin-password-confirm"
-                    type="password"
-                    required
-                    autoComplete="new-password"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="Re-enter password"
-                    className="h-11 w-full rounded-lg border border-white/15 bg-[#070b1a] px-3.5 text-sm text-white placeholder-zinc-500 focus:border-cyan-400 focus:outline-none"
-                  />
-                </div>
-              )}
 
               {authError && (
                 <p role="alert" className="text-sm font-medium text-rose-400">
@@ -645,14 +622,10 @@ export function AdminPortal({
 
               <button
                 type="submit"
-                disabled={authSubmitting || authStatus === null}
+                disabled={authSubmitting}
                 className="btn-brand-gradient flex min-h-[44px] w-full cursor-pointer items-center justify-center rounded-xl px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
               >
-                {authSubmitting
-                  ? 'Verifying...'
-                  : isSetup
-                    ? 'Save Password & Enter Dashboard'
-                    : 'Sign In to Admin Portal'}
+                {authSubmitting ? 'Verifying...' : 'Sign In to Admin Portal'}
               </button>
             </form>
           )}
