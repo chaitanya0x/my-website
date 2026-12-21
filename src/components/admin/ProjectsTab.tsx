@@ -98,7 +98,7 @@ export function ProjectsTab({
   const [editSaving, setEditSaving] = useState(false);
   const [modalConfirmDelete, setModalConfirmDelete] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const editThumbInputRef = useRef<HTMLInputElement | null>(null);
+  const editThumbSectionRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!editing) return;
@@ -110,7 +110,10 @@ export function ProjectsTab({
     };
     window.addEventListener('keydown', onKeyDown);
     if (editing.focusThumbnail) {
-      window.setTimeout(() => editThumbInputRef.current?.focus(), 60);
+      window.setTimeout(
+        () => editThumbSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }),
+        60,
+      );
     }
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [editing]);
@@ -399,25 +402,18 @@ export function ProjectsTab({
                 <MediaUploader
                   token={token}
                   accept="image"
-                  label="Upload Thumbnail"
+                  label={reelDraft.thumbnailUrl ? 'Replace Thumbnail' : 'Upload Thumbnail'}
                   onUploaded={(urls) =>
                     setReelDraft((prev) => ({ ...prev, thumbnailUrl: urls[0] || '' }))
                   }
                 />
               </div>
-              <input
-                type="url"
-                value={reelDraft.thumbnailUrl}
-                onChange={(e) => setReelDraft({ ...reelDraft, thumbnailUrl: e.target.value })}
-                placeholder="Or paste thumbnail image URL (optional)"
-                className="h-9 w-full rounded-lg border border-white/10 bg-[#06060b] px-3 text-xs text-white placeholder-zinc-600 focus:border-purple-400 focus:outline-none"
-              />
-              {reelDraft.thumbnailUrl && (
+              {reelDraft.thumbnailUrl ? (
                 <div className="flex items-center gap-3">
                   <MediaFrame
                     src={reelDraft.thumbnailUrl}
                     alt="Reel thumbnail preview"
-                    className="h-14 w-20 rounded-lg border border-white/10"
+                    className="h-20 w-28 rounded-lg border border-white/15"
                   />
                   <button
                     type="button"
@@ -427,6 +423,10 @@ export function ProjectsTab({
                     Remove
                   </button>
                 </div>
+              ) : (
+                <p className="text-[11px] text-zinc-500">
+                  Upload a JPG, PNG, WebP, or GIF image to preview the reel on your website.
+                </p>
               )}
 
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-3">
@@ -566,25 +566,18 @@ export function ProjectsTab({
                 <MediaUploader
                   token={token}
                   accept="image"
-                  label="Upload Thumbnail"
+                  label={siteDraft.thumbnailUrl ? 'Replace Thumbnail' : 'Upload Thumbnail'}
                   onUploaded={(urls) =>
                     setSiteDraft((prev) => ({ ...prev, thumbnailUrl: urls[0] || '' }))
                   }
                 />
               </div>
-              <input
-                type="url"
-                value={siteDraft.thumbnailUrl}
-                onChange={(e) => setSiteDraft({ ...siteDraft, thumbnailUrl: e.target.value })}
-                placeholder="Or paste thumbnail image URL (optional)"
-                className="h-9 w-full rounded-lg border border-white/10 bg-[#06060b] px-3 text-xs text-white placeholder-zinc-600 focus:border-blue-400 focus:outline-none"
-              />
-              {siteDraft.thumbnailUrl && (
+              {siteDraft.thumbnailUrl ? (
                 <div className="flex items-center gap-3">
                   <MediaFrame
                     src={siteDraft.thumbnailUrl}
                     alt="Website thumbnail preview"
-                    className="h-14 w-20 rounded-lg border border-white/10"
+                    className="h-20 w-28 rounded-lg border border-white/15"
                   />
                   <button
                     type="button"
@@ -594,6 +587,10 @@ export function ProjectsTab({
                     Remove
                   </button>
                 </div>
+              ) : (
+                <p className="text-[11px] text-zinc-500">
+                  Upload a JPG, PNG, WebP, or GIF image to preview the website on your portfolio.
+                </p>
               )}
             </div>
 
@@ -783,6 +780,7 @@ export function ProjectsTab({
 
               {/* Thumbnail Upload / Replace / Remove */}
               <div
+                ref={editThumbSectionRef}
                 className={`space-y-3 rounded-xl border p-4 ${
                   editing.focusThumbnail && !editing.draft.thumbnailUrl
                     ? 'border-amber-400/60 bg-amber-950/20'
@@ -791,11 +789,11 @@ export function ProjectsTab({
               >
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <p className="text-xs font-semibold text-white">Thumbnail / Cover Image</p>
+                    <p className="text-xs font-semibold text-white">Thumbnail Image</p>
                     <p className="text-[11px] text-zinc-400">
                       {editing.draft.thumbnailUrl
                         ? 'Upload a new image to replace the current thumbnail.'
-                        : 'No thumbnail added yet — upload one or paste an image URL below.'}
+                        : 'No thumbnail uploaded yet — choose an image file below.'}
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -831,33 +829,18 @@ export function ProjectsTab({
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-3">
-                  {editing.draft.thumbnailUrl ? (
-                    <MediaFrame
-                      src={editing.draft.thumbnailUrl}
-                      alt="Editing thumbnail preview"
-                      className="h-16 w-24 shrink-0 rounded-lg border border-white/15"
-                    />
-                  ) : (
-                    <div className="flex h-16 w-24 shrink-0 flex-col items-center justify-center rounded-lg border border-dashed border-amber-400/40 bg-amber-950/20 text-[10px] text-amber-200">
-                      <ImagePlus className="mb-1 h-4 w-4" aria-hidden="true" />
-                      <span>Missing</span>
-                    </div>
-                  )}
-                  <input
-                    ref={editThumbInputRef}
-                    type="url"
-                    value={editing.draft.thumbnailUrl}
-                    onChange={(e) =>
-                      setEditing({
-                        ...editing,
-                        draft: { ...editing.draft, thumbnailUrl: e.target.value },
-                      })
-                    }
-                    placeholder="Or paste thumbnail image URL"
-                    className="h-10 min-w-[200px] flex-1 rounded-lg border border-white/15 bg-[#070b1a] px-3 text-xs text-white placeholder-zinc-500 focus:border-cyan-400 focus:outline-none"
+                {editing.draft.thumbnailUrl ? (
+                  <MediaFrame
+                    src={editing.draft.thumbnailUrl}
+                    alt="Editing thumbnail preview"
+                    className="aspect-[16/10] w-full max-w-xs rounded-xl border border-white/15"
                   />
-                </div>
+                ) : (
+                  <div className="flex h-24 w-40 flex-col items-center justify-center rounded-xl border border-dashed border-amber-400/40 bg-amber-950/20 text-xs text-amber-200">
+                    <ImagePlus className="mb-1.5 h-5 w-5" aria-hidden="true" />
+                    <span>No image yet</span>
+                  </div>
+                )}
               </div>
 
               {/* Optional Video File for Reels / non-Website projects */}
