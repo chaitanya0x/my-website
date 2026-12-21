@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Film } from 'lucide-react';
 import { safeHref } from '../lib/safeUrl';
 
@@ -21,6 +21,10 @@ export function MediaFrame({
 }: MediaFrameProps) {
   const [failed, setFailed] = useState(false);
   const safeSrc = safeHref(src);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [safeSrc]);
 
   if (!safeSrc || failed) {
     return (

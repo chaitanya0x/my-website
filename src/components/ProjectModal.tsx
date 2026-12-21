@@ -37,12 +37,12 @@ export function ProjectModal({ project, onClose }: ProjectModalProps) {
 
   if (!project) return null;
 
-  const images =
-    project.mediaUrls && project.mediaUrls.length > 0
-      ? project.mediaUrls
-      : project.thumbnailUrl
-        ? [project.thumbnailUrl]
-        : [];
+  const isWebsite = project.category === 'Websites';
+  const rawImages = [
+    ...(project.thumbnailUrl ? [project.thumbnailUrl] : []),
+    ...(project.mediaUrls ?? []),
+  ].filter(Boolean);
+  const images = Array.from(new Set(rawImages));
   const safeVideo = safeHref(project.videoUrl);
   const safeWebsite = safeHref(project.websiteUrl);
   const safeReel = safeHref(project.reelUrl);
@@ -87,7 +87,7 @@ export function ProjectModal({ project, onClose }: ProjectModalProps) {
         <div className="overflow-y-auto">
           {/* Primary Media Viewer */}
           <div className="relative bg-[#07070b]">
-            {safeVideo && activeIndex === 0 ? (
+            {safeVideo && activeIndex === 0 && !(!isWebsite && safeReel) ? (
               <video
                 src={safeVideo}
                 controls
@@ -168,26 +168,51 @@ export function ProjectModal({ project, onClose }: ProjectModalProps) {
 
             {(safeWebsite || safeReel) && (
               <div className="mt-7 flex flex-wrap gap-3 border-t border-white/[0.06] pt-6">
-                {safeWebsite && (
+                {isWebsite && safeWebsite && (
                   <a
                     href={safeWebsite}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex min-h-[42px] items-center gap-2 whitespace-nowrap rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-500"
+                    className="btn-emerald-interactive inline-flex min-h-[42px] items-center gap-2 whitespace-nowrap rounded-xl px-5 py-2.5 text-sm font-semibold"
                   >
                     Visit Website
                     <ExternalLink className="h-4 w-4" />
                   </a>
                 )}
-                {safeReel && (
+                {!isWebsite && safeReel ? (
                   <a
                     href={safeReel}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex min-h-[42px] items-center gap-2 whitespace-nowrap rounded-lg border border-white/15 bg-white/[0.04] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-white/[0.1]"
+                    className="btn-instagram-gradient inline-flex min-h-[42px] items-center gap-2 whitespace-nowrap rounded-xl px-5 py-2.5 text-sm font-semibold text-white"
                   >
                     <Instagram className="h-4 w-4" />
-                    Watch Reel
+                    Watch Reel on Instagram
+                    <ExternalLink className="h-4 w-4" />
+                  </a>
+                ) : (
+                  safeReel && (
+                    <a
+                      href={safeReel}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn-instagram-gradient inline-flex min-h-[42px] items-center gap-2 whitespace-nowrap rounded-xl px-5 py-2.5 text-sm font-semibold text-white"
+                    >
+                      <Instagram className="h-4 w-4" />
+                      Watch Reel on Instagram
+                      <ExternalLink className="h-4 w-4" />
+                    </a>
+                  )
+                )}
+                {!isWebsite && !safeReel && safeWebsite && (
+                  <a
+                    href={safeWebsite}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn-emerald-interactive inline-flex min-h-[42px] items-center gap-2 whitespace-nowrap rounded-xl px-5 py-2.5 text-sm font-semibold"
+                  >
+                    Visit Website
+                    <ExternalLink className="h-4 w-4" />
                   </a>
                 )}
               </div>

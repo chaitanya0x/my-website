@@ -74,27 +74,25 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
+  const refreshSiteData = useCallback(async () => {
+    try {
+      const res = await fetch('/api/site', { cache: 'no-store' });
+      if (!res.ok) throw new Error('Unable to load site data.');
+      const data = (await res.json()) as SiteData;
+      setSiteData(data);
+      setLoadError('');
+    } catch {
+      setLoadError('Unable to reach the server. Please refresh shortly.');
+    }
+  }, []);
+
   useEffect(() => {
-    let active = true;
-    void (async () => {
-      try {
-        const res = await fetch('/api/site');
-        if (!res.ok) throw new Error('Unable to load site data.');
-        const data = (await res.json()) as SiteData;
-        if (active) setSiteData(data);
-      } catch {
-        if (active) setLoadError('Unable to reach the server. Please refresh shortly.');
-      }
-    })();
+    void refreshSiteData();
 
     if (!isAdminPath(window.location.pathname)) {
       void fetch('/api/visits', { method: 'POST' }).catch(() => {});
     }
-
-    return () => {
-      active = false;
-    };
-  }, []);
+  }, [refreshSiteData]);
 
   const handleNavigateSection = useCallback((id: string) => {
     if (id === 'top') {
@@ -167,6 +165,7 @@ export default function App() {
             setStartInNewProject(false);
             setInitialAdminTab(undefined);
             navigateTo('/');
+            void refreshSiteData();
           }}
         />
       </Suspense>

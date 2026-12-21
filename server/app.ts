@@ -398,6 +398,7 @@ export function createApiApp(): express.Express {
   // --- Public API ---
 
   app.get('/api/site', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
     const data = loadCmsData();
     res.json(toPublicSiteData(data));
   });

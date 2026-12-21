@@ -174,100 +174,124 @@ export function PortfolioSection({ projects, onOpenProject }: PortfolioSectionPr
               displayed.length <= 2 ? 'md:grid-cols-2' : 'md:grid-cols-2 lg:grid-cols-3'
             }`}
           >
-            {displayed.map((project, idx) => (
-              <Reveal key={project.id} delayMs={(idx % 3) * 60}>
-                <article
-                  onClick={() => onOpenProject(project)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      onOpenProject(project);
-                    }
-                  }}
-                  tabIndex={0}
-                  role="button"
-                  aria-label={`View project ${project.name}`}
-                  className="card-interactive group flex h-full cursor-pointer flex-col overflow-hidden rounded-2xl border border-white/[0.1] bg-[#0b0b14] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
-                >
-                  <div className="relative overflow-hidden">
-                    <MediaFrame
-                      src={project.mediaUrls?.[0] || project.thumbnailUrl}
-                      alt={project.name}
-                      fallbackTitle={project.name}
-                      className="aspect-[4/3] w-full"
-                      imgClassName="transition-transform duration-500 ease-out group-hover:scale-105"
-                    />
-                    <div
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0c0c12]/80 via-transparent to-transparent opacity-80 transition-opacity duration-300 group-hover:opacity-95"
-                    />
-                    {project.videoUrl && (
-                      <div className="absolute right-3 top-3 flex h-8 w-8 items-center justify-center rounded-full border border-white/20 bg-black/60 text-white backdrop-blur-md">
-                        <Play className="h-3.5 w-3.5 fill-white" aria-hidden="true" />
-                      </div>
-                    )}
-                  </div>
+            {displayed.map((project, idx) => {
+              const isWebsite = project.category === 'Websites';
+              const thumbSrc = project.thumbnailUrl || project.mediaUrls?.[0];
+              const safeWebsite = safeHref(project.websiteUrl);
+              const safeReel = safeHref(project.reelUrl);
+              return (
+                <Reveal key={project.id} delayMs={(idx % 3) * 60}>
+                  <article
+                    onClick={() => onOpenProject(project)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onOpenProject(project);
+                      }
+                    }}
+                    tabIndex={0}
+                    role="button"
+                    aria-label={`View project ${project.name}`}
+                    className="card-interactive group flex h-full cursor-pointer flex-col overflow-hidden rounded-2xl border border-white/[0.1] bg-[#0b0b14] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+                  >
+                    <div className="relative overflow-hidden">
+                      <MediaFrame
+                        src={thumbSrc}
+                        alt={project.name}
+                        fallbackTitle={project.name}
+                        className="aspect-[4/3] w-full"
+                        imgClassName="transition-transform duration-500 ease-out group-hover:scale-105"
+                      />
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0c0c12]/45 via-transparent to-transparent"
+                      />
+                      {!isWebsite && !safeReel && project.videoUrl && (
+                        <div className="absolute right-3 top-3 flex h-8 w-8 items-center justify-center rounded-full border border-white/20 bg-black/60 text-white backdrop-blur-md">
+                          <Play className="h-3.5 w-3.5 fill-white" aria-hidden="true" />
+                        </div>
+                      )}
+                    </div>
 
-                  <div className="flex flex-1 flex-col justify-between p-6">
-                    <div>
-                      <div className="flex items-center gap-2 text-xs text-zinc-400">
-                        <span className="font-medium text-blue-400">{project.category}</span>
-                        <span aria-hidden="true" className="text-zinc-600">·</span>
-                        <span className="tabular-nums">{formatDisplayDate(project.date)}</span>
-                        {project.featured && (
+                    <div className="flex flex-1 flex-col justify-between p-5">
+                      <div>
+                        <div className="flex items-center gap-2 text-xs text-zinc-400">
+                          <span className="font-medium text-blue-400">{project.category}</span>
+                          <span aria-hidden="true" className="text-zinc-600">·</span>
+                          <span className="tabular-nums">{formatDisplayDate(project.date)}</span>
+                          {project.featured && (
+                            <>
+                              <span aria-hidden="true" className="text-zinc-600">·</span>
+                              <span className="text-zinc-200">Featured</span>
+                            </>
+                          )}
+                        </div>
+
+                        <h3 className="font-display mt-2 text-lg font-semibold tracking-tight text-white transition-colors group-hover:text-blue-300">
+                          {project.name}
+                        </h3>
+
+                        {isWebsite && (
+                          <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-zinc-400">
+                            {project.description}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-4 text-xs font-semibold">
+                        {!isWebsite && safeReel ? (
+                          <a
+                            href={safeReel}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            className="btn-instagram-gradient inline-flex min-h-[38px] w-full items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold text-white"
+                          >
+                            <Instagram className="h-4 w-4" aria-hidden="true" />
+                            Watch Reel on Instagram
+                            <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                          </a>
+                        ) : (
                           <>
-                            <span aria-hidden="true" className="text-zinc-600">·</span>
-                            <span className="text-zinc-200">Featured</span>
+                            <span className="inline-flex items-center gap-1.5 text-white">
+                              View Project
+                              <ArrowUpRight className="h-3.5 w-3.5 text-blue-400 transition-transform duration-200 group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
+                            </span>
+
+                            <div className="flex items-center gap-3">
+                              {safeWebsite && (
+                                <a
+                                  href={safeWebsite}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  onClick={(e) => e.stopPropagation()}
+                                  className="inline-flex items-center gap-1 text-emerald-400 transition-colors hover:text-emerald-300"
+                                >
+                                  Website
+                                  <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                                </a>
+                              )}
+                              {safeReel && (
+                                <a
+                                  href={safeReel}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  onClick={(e) => e.stopPropagation()}
+                                  className="inline-flex items-center gap-1 text-pink-400 transition-colors hover:text-pink-300"
+                                >
+                                  <Instagram className="h-3 w-3" aria-hidden="true" />
+                                  Reel
+                                </a>
+                              )}
+                            </div>
                           </>
                         )}
                       </div>
-
-                      <h3 className="font-display mt-2.5 text-lg font-semibold tracking-tight text-white transition-colors group-hover:text-blue-300">
-                        {project.name}
-                      </h3>
-
-                      <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-zinc-400">
-                        {project.description}
-                      </p>
                     </div>
-
-                    <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-4 text-xs font-semibold">
-                      <span className="inline-flex items-center gap-1.5 text-white">
-                        View Project
-                        <ArrowUpRight className="h-3.5 w-3.5 text-blue-400 transition-transform duration-200 group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
-                      </span>
-
-                      <div className="flex items-center gap-3">
-                        {safeHref(project.websiteUrl) && (
-                          <a
-                            href={safeHref(project.websiteUrl)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            onClick={(e) => e.stopPropagation()}
-                            className="inline-flex items-center gap-1 text-emerald-400 transition-colors hover:text-emerald-300"
-                          >
-                            Website
-                            <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                          </a>
-                        )}
-                        {safeHref(project.reelUrl) && (
-                          <a
-                            href={safeHref(project.reelUrl)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            onClick={(e) => e.stopPropagation()}
-                            className="inline-flex items-center gap-1 text-pink-400 transition-colors hover:text-pink-300"
-                          >
-                            <Instagram className="h-3 w-3" aria-hidden="true" />
-                            Reel
-                          </a>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </article>
-              </Reveal>
-            ))}
+                  </article>
+                </Reveal>
+              );
+            })}
           </div>
         )}
 

@@ -1,7 +1,11 @@
 export function safeHref(url?: string): string {
   if (!url) return '';
   const trimmed = url.trim();
-  if (trimmed.startsWith('/api/uploads/') || trimmed.startsWith('/src/assets/')) {
+  if (
+    trimmed.startsWith('/api/uploads/') ||
+    trimmed.startsWith('/src/assets/') ||
+    trimmed.startsWith('/assets/')
+  ) {
     return trimmed.includes('..') ? '' : trimmed;
   }
   try {
