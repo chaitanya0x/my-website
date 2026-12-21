@@ -122,6 +122,8 @@ export interface InquiryItem {
 export interface AdminStatus {
   configured: boolean;
   source: 'env' | 'claimed' | 'none';
+  hasSecurityQuestion?: boolean;
+  securityQuestion?: string;
 }
 
 export const PROJECT_CATEGORIES: ProjectCategory[] = [

@@ -26,6 +26,7 @@ import {
   toPublicSiteData,
   verifyEnvPassword,
   verifyScryptPassword,
+  verifySecurityAnswer,
 } from './store.ts';
 import {
   getPublicPushConfig,
@@ -90,14 +91,48 @@ function getConfiguredEnvPassword(): string {
   return typeof val === 'string' ? val.trim() : '';
 }
 
-function getAuthState(): { configured: boolean; source: 'env' | 'claimed' | 'none' } {
+function getConfiguredEnvSecurityAnswer(): string {
+  const val = process.env.ADMIN_SECURITY_ANSWER;
+  return typeof val === 'string' ? val.trim().toLowerCase() : '';
+}
+
+function getSecurityQuestionState(): { hasSecurityQuestion: boolean; securityQuestion?: string } {
+  const envAnswer = getConfiguredEnvSecurityAnswer();
+  const envQuestion = (process.env.ADMIN_SECURITY_QUESTION || '').trim();
+  if (envAnswer.length > 0) {
+    return {
+      hasSecurityQuestion: true,
+      securityQuestion: envQuestion || 'What is your name?',
+    };
+  }
+  const stored = loadStoredAuth();
+  if (stored?.securityQuestion && stored.securityAnswerHash && stored.securityAnswerSalt) {
+    return {
+      hasSecurityQuestion: true,
+      securityQuestion: stored.securityQuestion,
+    };
+  }
+  return { hasSecurityQuestion: false };
+}
+
+function getAuthState(): {
+  configured: boolean;
+  source: 'env' | 'claimed' | 'none';
+  hasSecurityQuestion: boolean;
+  securityQuestion?: string;
+} {
+  const sec = getSecurityQuestionState();
+  const stored = loadStoredAuth();
+  if (stored?.passwordUpdatedByReset && stored.salt && stored.hash) {
+    return { configured: true, source: 'claimed', ...sec };
+  }
   if (getConfiguredEnvPassword().length > 0) {
-    return { configured: true, source: 'env' };
+    return { configured: true, source: 'env', ...sec };
   }
-  if (loadStoredAuth()) {
-    return { configured: true, source: 'claimed' };
+  if (stored?.salt && stored.hash) {
+    return { configured: true, source: 'claimed', ...sec };
   }
-  return { configured: false, source: 'none' };
+  return { configured: false, source: 'none', ...sec };
 }
 
 function signSessionToken(): string {
@@ -299,6 +334,7 @@ export function createApiApp(): express.Express {
 
   const loginLimiter = createRateLimiter(12, 15 * 60 * 1000);
   const setupLimiter = createRateLimiter(8, 15 * 60 * 1000);
+  const resetLimiter = createRateLimiter(6, 15 * 60 * 1000);
   const inquiryLimiter = createRateLimiter(10, 10 * 60 * 1000);
   const visitLimiter = createRateLimiter(30, 60 * 1000);
 
@@ -412,14 +448,14 @@ export function createApiApp(): express.Express {
     }
 
     let ok = false;
+    const stored = loadStoredAuth();
     const envPass = getConfiguredEnvPassword();
-    if (envPass.length > 0) {
+    if (stored?.passwordUpdatedByReset && stored.salt && stored.hash) {
+      ok = verifyScryptPassword(password, stored);
+    } else if (envPass.length > 0) {
       ok = verifyEnvPassword(password, envPass);
-    } else {
-      const stored = loadStoredAuth();
-      if (stored) {
-        ok = verifyScryptPassword(password, stored);
-      }
+    } else if (stored?.salt && stored.hash) {
+      ok = verifyScryptPassword(password, stored);
     }
 
     if (!ok) {
@@ -428,6 +464,58 @@ export function createApiApp(): express.Express {
     }
     const token = signSessionToken();
     res.json({ token, source: authState.source });
+  });
+
+  app.post('/api/admin/forgot-password', resetLimiter, (req: Request, res: Response) => {
+    const sec = getSecurityQuestionState();
+    if (!sec.hasSecurityQuestion) {
+      res.status(404).json({ error: 'Password recovery question is not configured.' });
+      return;
+    }
+
+    const body = req.body as Record<string, unknown>;
+    const answer = typeof body.securityAnswer === 'string' ? body.securityAnswer.trim() : '';
+    const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+    const confirmPassword = typeof body.confirmPassword === 'string' ? body.confirmPassword : '';
+
+    if (!answer) {
+      res.status(400).json({ error: 'Please answer the security question.' });
+      return;
+    }
+
+    let answerOk = false;
+    const envAnswer = getConfiguredEnvSecurityAnswer();
+    if (envAnswer.length > 0) {
+      answerOk = verifyEnvPassword(answer.toLowerCase(), envAnswer);
+    } else {
+      const stored = loadStoredAuth();
+      if (stored) {
+        answerOk = verifySecurityAnswer(answer, stored);
+      }
+    }
+
+    if (!answerOk) {
+      res.status(401).json({ error: 'Incorrect answer to the security question.' });
+      return;
+    }
+
+    if (newPassword.length < 6 || newPassword.length > 128) {
+      res.status(400).json({ error: 'New password must be between 6 and 128 characters.' });
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      res.status(400).json({ error: 'New passwords do not match.' });
+      return;
+    }
+
+    saveStoredAuth(newPassword, { updatedByReset: true });
+    // Revoke all previously issued sessions; require fresh sign-in with the new password
+    for (const jti of activeSessions.keys()) {
+      revokedSessions.add(jti);
+    }
+    activeSessions.clear();
+
+    res.json({ ok: true, message: 'Password reset successfully. Please sign in with your new password.' });
   });
 
   app.post('/api/admin/logout', requireAdmin, (req: Request, res: Response) => {

@@ -14,9 +14,13 @@ const CMS_FILE = path.resolve(DATA_DIR, 'cms.json');
 const AUTH_FILE = path.resolve(DATA_DIR, 'auth.json');
 
 export interface StoredAuth {
-  salt: string;
-  hash: string;
-  createdAt: string;
+  salt?: string;
+  hash?: string;
+  createdAt?: string;
+  securityQuestion?: string;
+  securityAnswerSalt?: string;
+  securityAnswerHash?: string;
+  passwordUpdatedByReset?: boolean;
 }
 
 function ensureDirectories(): void {
@@ -90,40 +94,90 @@ export function loadStoredAuth(): StoredAuth | null {
   try {
     const raw = fs.readFileSync(AUTH_FILE, 'utf8');
     const parsed = JSON.parse(raw) as Partial<StoredAuth>;
-    if (
+    const hasPasswordHash =
       typeof parsed.salt === 'string' &&
       parsed.salt.length > 0 &&
       typeof parsed.hash === 'string' &&
-      parsed.hash.length > 0
-    ) {
-      return {
-        salt: parsed.salt,
-        hash: parsed.hash,
-        createdAt: typeof parsed.createdAt === 'string' ? parsed.createdAt : new Date().toISOString(),
-      };
+      parsed.hash.length > 0;
+    const hasSecurityAnswer =
+      typeof parsed.securityQuestion === 'string' &&
+      parsed.securityQuestion.length > 0 &&
+      typeof parsed.securityAnswerSalt === 'string' &&
+      parsed.securityAnswerSalt.length > 0 &&
+      typeof parsed.securityAnswerHash === 'string' &&
+      parsed.securityAnswerHash.length > 0;
+    if (!hasPasswordHash && !hasSecurityAnswer) {
+      return null;
     }
-    return null;
+    return {
+      salt: hasPasswordHash ? parsed.salt : undefined,
+      hash: hasPasswordHash ? parsed.hash : undefined,
+      createdAt:
+        typeof parsed.createdAt === 'string' ? parsed.createdAt : new Date().toISOString(),
+      securityQuestion: hasSecurityAnswer ? parsed.securityQuestion : undefined,
+      securityAnswerSalt: hasSecurityAnswer ? parsed.securityAnswerSalt : undefined,
+      securityAnswerHash: hasSecurityAnswer ? parsed.securityAnswerHash : undefined,
+      passwordUpdatedByReset: Boolean(parsed.passwordUpdatedByReset),
+    };
   } catch {
     return null;
   }
 }
 
-export function saveStoredAuth(password: string): StoredAuth {
+export function saveStoredAuth(password: string, options?: { updatedByReset?: boolean }): StoredAuth {
   ensureDirectories();
+  const existing = loadStoredAuth();
   const salt = crypto.randomBytes(16).toString('hex');
   const hash = crypto.scryptSync(password, salt, 64).toString('hex');
   const record: StoredAuth = {
+    ...(existing ?? {}),
     salt,
     hash,
-    createdAt: new Date().toISOString(),
+    createdAt: existing?.createdAt ?? new Date().toISOString(),
+    passwordUpdatedByReset: options?.updatedByReset ?? false,
+  };
+  atomicWriteJson(AUTH_FILE, record);
+  return record;
+}
+
+export function saveSecurityQuestion(question: string, answer: string): StoredAuth {
+  ensureDirectories();
+  const existing = loadStoredAuth();
+  const normalizedAnswer = answer.trim().toLowerCase();
+  const securityAnswerSalt = crypto.randomBytes(16).toString('hex');
+  const securityAnswerHash = crypto
+    .scryptSync(normalizedAnswer, securityAnswerSalt, 64)
+    .toString('hex');
+  const record: StoredAuth = {
+    ...(existing ?? {}),
+    securityQuestion: question.trim(),
+    securityAnswerSalt,
+    securityAnswerHash,
   };
   atomicWriteJson(AUTH_FILE, record);
   return record;
 }
 
 export function verifyScryptPassword(password: string, record: StoredAuth): boolean {
+  if (!record.salt || !record.hash) {
+    return false;
+  }
   const derived = crypto.scryptSync(password, record.salt, 64);
   const expected = Buffer.from(record.hash, 'hex');
+  if (derived.length !== expected.length) {
+    return false;
+  }
+  return crypto.timingSafeEqual(derived, expected);
+}
+
+export function verifySecurityAnswer(answer: string, record: StoredAuth): boolean {
+  if (!record.securityAnswerSalt || !record.securityAnswerHash) {
+    return false;
+  }
+  const normalized = answer.trim().toLowerCase();
+  if (!normalized) return false;
+  const derived = crypto.scryptSync(normalized, record.securityAnswerSalt, 64);
+  const expected = Buffer.from(record.securityAnswerHash, 'hex');
   if (derived.length !== expected.length) {
     return false;
   }

@@ -108,7 +108,12 @@ export function AdminPortal({
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [authError, setAuthError] = useState('');
+  const [authSuccess, setAuthSuccess] = useState('');
   const [authSubmitting, setAuthSubmitting] = useState(false);
+  const [forgotMode, setForgotMode] = useState(false);
+  const [securityAnswer, setSecurityAnswer] = useState('');
+  const [newResetPassword, setNewResetPassword] = useState('');
+  const [confirmResetPassword, setConfirmResetPassword] = useState('');
 
   const [activeTab, setActiveTab] = useState<AdminTab>(
     initialTab ?? (startInNewProject ? 'projects' : 'overview'),
@@ -340,6 +345,7 @@ export function AdminPortal({
   const handleAuthSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setAuthError('');
+    setAuthSuccess('');
     setAuthSubmitting(true);
     try {
       const isSetup = authStatus && !authStatus.configured;
@@ -358,9 +364,51 @@ export function AdminPortal({
       setPassword('');
       setConfirmPassword('');
       if (json.source) {
-        setAuthStatus({ configured: true, source: json.source });
+        setAuthStatus((prev) => ({
+          ...(prev ?? {}),
+          configured: true,
+          source: json.source!,
+        }));
       }
       onTokenChange(json.token);
+    } catch {
+      setAuthError('Network error. Please try again.');
+    } finally {
+      setAuthSubmitting(false);
+    }
+  };
+
+  const handleForgotPasswordSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setAuthError('');
+    setAuthSuccess('');
+    setAuthSubmitting(true);
+    try {
+      const res = await fetch('/api/admin/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          securityAnswer,
+          newPassword: newResetPassword,
+          confirmPassword: confirmResetPassword,
+        }),
+      });
+      const json = (await res.json()) as { ok?: boolean; error?: string; message?: string };
+      if (!res.ok || !json.ok) {
+        setAuthError(json.error || 'Could not reset password.');
+        return;
+      }
+      setSecurityAnswer('');
+      setNewResetPassword('');
+      setConfirmResetPassword('');
+      setPassword('');
+      setForgotMode(false);
+      setAuthStatus((prev) =>
+        prev ? { ...prev, configured: true, source: 'claimed' } : prev,
+      );
+      setAuthSuccess(
+        json.message || 'Password updated. Please sign in with your new password.',
+      );
     } catch {
       setAuthError('Network error. Please try again.');
     } finally {
@@ -396,10 +444,11 @@ export function AdminPortal({
   // --- Auth Gate Screen ---
   if (!token) {
     const isSetup = authStatus !== null && !authStatus.configured;
+    const canRecover = Boolean(authStatus?.hasSecurityQuestion && !isSetup);
     return (
-      <div className="relative flex min-h-screen flex-col items-center justify-center bg-[#050507] px-6 py-16">
+      <div className="relative flex min-h-screen flex-col items-center justify-center bg-[#090d22] px-6 py-16">
         <div aria-hidden="true" className="royal-glow pointer-events-none fixed inset-x-0 top-0 h-[420px]" />
-        <div className="relative w-full max-w-md rounded-2xl border border-white/10 bg-[#0c0c12]/90 p-8 backdrop-blur-xl">
+        <div className="relative w-full max-w-md rounded-2xl border border-white/15 bg-[#0e132b]/90 p-8 shadow-2xl backdrop-blur-xl">
           <div className="mb-6 flex items-center justify-between">
             <img
               src={LOGO_URL}
@@ -419,73 +468,194 @@ export function AdminPortal({
 
           <div className="inline-flex items-center gap-1.5 text-xs font-medium text-cyan-300">
             <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Portal Login Required</span>
+            <span>{forgotMode ? 'Password Recovery' : 'Portal Login Required'}</span>
           </div>
           <h1 className="font-display mt-2 text-2xl font-semibold tracking-tight text-white">
-            {isSetup ? 'Set Admin Password' : 'Instant Cuts Admin Login'}
+            {forgotMode
+              ? 'Reset Admin Password'
+              : isSetup
+                ? 'Set Admin Password'
+                : 'Instant Cuts Admin Login'}
           </h1>
           <p className="mt-1.5 text-sm text-zinc-400">
-            {isSetup
-              ? 'First-time setup: choose your admin password to lock and access the CMS dashboard.'
-              : 'Sign in with your password every time you open the website or browser shortcut.'}
+            {forgotMode
+              ? 'Answer your security question to choose a new admin password.'
+              : isSetup
+                ? 'First-time setup: choose your admin password to lock and access the CMS dashboard.'
+                : 'Sign in with your password every time you open the website or browser shortcut.'}
           </p>
 
-          <form onSubmit={handleAuthSubmit} className="mt-6 space-y-4">
-            <div>
-              <label htmlFor="admin-password" className="mb-1.5 block text-xs font-medium text-zinc-300">
-                {isSetup ? 'New Admin Password' : 'Password'}
-              </label>
-              <input
-                id="admin-password"
-                type="password"
-                required
-                autoComplete={isSetup ? 'new-password' : 'current-password'}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter password"
-                className="h-11 w-full rounded-lg border border-white/10 bg-[#07070b] px-3.5 text-sm text-white placeholder-zinc-600 focus:border-blue-500 focus:outline-none"
-              />
-            </div>
-
-            {isSetup && (
+          {forgotMode ? (
+            <form onSubmit={handleForgotPasswordSubmit} className="mt-6 space-y-4">
               <div>
                 <label
-                  htmlFor="admin-password-confirm"
-                  className="mb-1.5 block text-xs font-medium text-zinc-300"
+                  htmlFor="admin-security-answer"
+                  className="mb-1.5 block text-xs font-medium text-amber-300"
                 >
-                  Confirm Password
+                  {authStatus?.securityQuestion || 'Security Question'}
                 </label>
                 <input
-                  id="admin-password-confirm"
-                  type="password"
+                  id="admin-security-answer"
+                  type="text"
                   required
-                  autoComplete="new-password"
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="Re-enter password"
-                  className="h-11 w-full rounded-lg border border-white/10 bg-[#07070b] px-3.5 text-sm text-white placeholder-zinc-600 focus:border-blue-500 focus:outline-none"
+                  autoComplete="off"
+                  value={securityAnswer}
+                  onChange={(e) => setSecurityAnswer(e.target.value)}
+                  placeholder="Enter your answer"
+                  className="h-11 w-full rounded-lg border border-white/15 bg-[#070b1a] px-3.5 text-sm text-white placeholder-zinc-500 focus:border-amber-400 focus:outline-none"
                 />
               </div>
-            )}
 
-            {authError && (
-              <p role="alert" className="text-sm font-medium text-red-400">
-                {authError}
-              </p>
-            )}
+              <div>
+                <label
+                  htmlFor="admin-reset-password"
+                  className="mb-1.5 block text-xs font-medium text-zinc-300"
+                >
+                  New Password
+                </label>
+                <input
+                  id="admin-reset-password"
+                  type="password"
+                  required
+                  minLength={6}
+                  autoComplete="new-password"
+                  value={newResetPassword}
+                  onChange={(e) => setNewResetPassword(e.target.value)}
+                  placeholder="At least 6 characters"
+                  className="h-11 w-full rounded-lg border border-white/15 bg-[#070b1a] px-3.5 text-sm text-white placeholder-zinc-500 focus:border-cyan-400 focus:outline-none"
+                />
+              </div>
 
-            <button
-              type="submit"
-              disabled={authSubmitting || authStatus === null}
-              className="btn-brand-gradient flex min-h-[44px] w-full cursor-pointer items-center justify-center rounded-xl px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
-            >
-              {authSubmitting
-                ? 'Verifying...'
-                : isSetup
-                  ? 'Save Password & Enter Dashboard'
-                  : 'Sign In to Admin Portal'}
-            </button>
-          </form>
+              <div>
+                <label
+                  htmlFor="admin-reset-password-confirm"
+                  className="mb-1.5 block text-xs font-medium text-zinc-300"
+                >
+                  Confirm New Password
+                </label>
+                <input
+                  id="admin-reset-password-confirm"
+                  type="password"
+                  required
+                  minLength={6}
+                  autoComplete="new-password"
+                  value={confirmResetPassword}
+                  onChange={(e) => setConfirmResetPassword(e.target.value)}
+                  placeholder="Re-enter new password"
+                  className="h-11 w-full rounded-lg border border-white/15 bg-[#070b1a] px-3.5 text-sm text-white placeholder-zinc-500 focus:border-cyan-400 focus:outline-none"
+                />
+              </div>
+
+              {authError && (
+                <p role="alert" className="text-sm font-medium text-rose-400">
+                  {authError}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={authSubmitting}
+                className="btn-amber-interactive flex min-h-[44px] w-full cursor-pointer items-center justify-center rounded-xl px-5 py-2.5 text-sm font-semibold disabled:opacity-60"
+              >
+                {authSubmitting ? 'Verifying...' : 'Reset Password'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setForgotMode(false);
+                  setAuthError('');
+                  setSecurityAnswer('');
+                  setNewResetPassword('');
+                  setConfirmResetPassword('');
+                }}
+                className="w-full cursor-pointer py-1.5 text-center text-xs font-medium text-zinc-400 transition-colors hover:text-white"
+              >
+                Back to Sign In
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={handleAuthSubmit} className="mt-6 space-y-4">
+              {authSuccess && (
+                <p
+                  role="status"
+                  className="rounded-lg border border-emerald-400/35 bg-emerald-950/40 px-3.5 py-2.5 text-xs font-medium text-emerald-200"
+                >
+                  {authSuccess}
+                </p>
+              )}
+
+              <div>
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <label htmlFor="admin-password" className="text-xs font-medium text-zinc-300">
+                    {isSetup ? 'New Admin Password' : 'Password'}
+                  </label>
+                  {canRecover && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setForgotMode(true);
+                        setAuthError('');
+                        setAuthSuccess('');
+                      }}
+                      className="cursor-pointer text-xs font-medium text-amber-300 transition-colors hover:text-amber-200 hover:underline"
+                    >
+                      Forgot password?
+                    </button>
+                  )}
+                </div>
+                <input
+                  id="admin-password"
+                  type="password"
+                  required
+                  autoComplete={isSetup ? 'new-password' : 'current-password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Enter password"
+                  className="h-11 w-full rounded-lg border border-white/15 bg-[#070b1a] px-3.5 text-sm text-white placeholder-zinc-500 focus:border-cyan-400 focus:outline-none"
+                />
+              </div>
+
+              {isSetup && (
+                <div>
+                  <label
+                    htmlFor="admin-password-confirm"
+                    className="mb-1.5 block text-xs font-medium text-zinc-300"
+                  >
+                    Confirm Password
+                  </label>
+                  <input
+                    id="admin-password-confirm"
+                    type="password"
+                    required
+                    autoComplete="new-password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Re-enter password"
+                    className="h-11 w-full rounded-lg border border-white/15 bg-[#070b1a] px-3.5 text-sm text-white placeholder-zinc-500 focus:border-cyan-400 focus:outline-none"
+                  />
+                </div>
+              )}
+
+              {authError && (
+                <p role="alert" className="text-sm font-medium text-rose-400">
+                  {authError}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={authSubmitting || authStatus === null}
+                className="btn-brand-gradient flex min-h-[44px] w-full cursor-pointer items-center justify-center rounded-xl px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
+              >
+                {authSubmitting
+                  ? 'Verifying...'
+                  : isSetup
+                    ? 'Save Password & Enter Dashboard'
+                    : 'Sign In to Admin Portal'}
+              </button>
+            </form>
+          )}
 
           <div className="mt-6 border-t border-white/[0.08] pt-5">
             <p className="mb-2.5 text-center text-xs text-zinc-400">
